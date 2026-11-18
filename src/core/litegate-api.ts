@@ -16,6 +16,20 @@ export function chatModels(models: LiteGateModel[]): LiteGateModel[] {
   return models.filter((m) => m.type === "chat");
 }
 
+/** BASE_URL 是否指向 LiteGate 官方域名（含 www 归一化，子串匹配与 init/verify 现有口径一致） */
+export function isLiteGateBase(url: string): boolean {
+  return url.toLowerCase().includes("litechipcloud");
+}
+
+/**
+ * BASE_URL 是否指向本地回环地址——即「经本地代理分流」场景
+ * （如 claude-code-router 的 http://127.0.0.1:3456，上游可能为 LiteGate 也可能不是）。
+ * 判定保守：仅识别 127.0.0.1 / localhost / [::1] / ::1，避免把含相似数字的域名误判。
+ */
+export function isLoopbackBase(url: string): boolean {
+  return /(?:^|[/@:])(?:127\.0\.0\.1|localhost|\[::1\]|::1)(?:[:/]|$)/i.test(url);
+}
+
 /** 默认模型偏好序（质量优先），取第一个在售的；禁止盲取接口第一条 */
 // 2026-10-31: 移除 claude-sonnet-5-5——Claude 已于 2026-10 从网关全量下线，
 // 留着死项会让偏好序首位永远落空（此前靠后面的 glm-5.3-flash 兜底）。

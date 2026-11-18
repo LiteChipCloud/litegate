@@ -39,8 +39,13 @@ function contextLabel(n: number): string {
  * 生效范围（Claude Code 官方约束）：只从 user settings（~/.claude/settings.json）
  * 或 managed/SDK 读取，不读 project checkout → 天然只影响本机。
  * 旧版本 Claude Code 会忽略该字段，无副作用。
+ *
+ * switch 命令也复用本函数刷新 picker（顺带清理已下线模型的死条目），
+ * 故导出且参数只收窄到实际用到的两个字段。
  */
-function buildModelPicker(o: ConfigureOptions): { options: { model: string; label: string }[] } | null {
+export function buildModelPicker(
+  o: Pick<ConfigureOptions, "chatModels" | "defaultModelKey">,
+): { options: { model: string; label: string }[] } | null {
   const chat = (o.chatModels ?? []).filter((m) => !NON_CHAT_TYPE.test(m.type ?? ""));
   if (!chat.length) return null;
   return {
@@ -76,7 +81,7 @@ export const claudeCodeAdapter: ToolAdapter = {
     if ((env.ANTHROPIC_BASE_URL || env.ANTHROPIC_AUTH_TOKEN) && o.mode === "increment" && !pointsToLiteGate) {
       // increment 模式：已有 ANTHROPIC_* 指向其他服务，不覆盖、也不塞 LiteGate 的 modelPicker
       // （否则选择器列出 LiteGate 模型，实际请求却发往别处，误导用户）。
-      return { ok: true, supported: true, wrote: false, changes: [], skipped: "已存在指向其他服务的 ANTHROPIC_BASE_URL/AUTH_TOKEN（increment 模式不覆盖）；--mode replace 可覆盖" };
+      return { ok: true, supported: true, wrote: false, changes: [], skipped: "已存在指向其他服务的 ANTHROPIC_BASE_URL/AUTH_TOKEN（increment 模式不覆盖）；--mode replace 可覆盖。若指向的是本地代理（如 claude-code-router）且其上游即 LiteGate，此提示可忽略" };
     }
     // 已接 LiteGate 时（pointsToLiteGate）env 无需重复写，但下面的 modelPicker 仍要同步，
     // 这样 `litegate init` 可重复执行来刷新模型清单。
