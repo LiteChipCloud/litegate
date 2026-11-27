@@ -6,6 +6,20 @@
 
 ### 新增
 
+- **`litegate bridge`——本地 Anthropic 协议转译层**：Claude Desktop 等只认
+  claude-* 模型名的客户端接 LiteGate 的开箱即用方案（客户端源码级调研：
+  glm/deepseek 等名字被其黑名单过滤，请求名必须为 claude-*）。bridge 在
+  127.0.0.1:3457 把 claude-* 路由名改写为网关在售模型（含 SSE 流式透传、
+  /v1/models discovery 改写），key 透传不落盘。安全设计：显式回环绑定、
+  固定端口占用即失败（绝不漂移）、Host 校验防 DNS rebinding、最小暴露面
+  （不做「其余透传」）、body 按实际字节限流、分阶段超时（SSE 无总超时）、
+  客户端断开立即 abort 上游、日志脱敏。常驻自启 macOS launchd（RunAtLoad +
+  KeepAlive 自愈），Linux/Windows 前台可用、自启实验性。`init` 检测网关无
+  claude 别名时交互询问启用，装好并健康验证后才写桌面端 profile（防孤儿服务）
+- **switch 默认模型切换补 Claude Code 守门**：BASE_URL 指向其他服务（如本地
+  分流代理）时不自动改写（P0）；Codex/ZCode 守门 + 三端死条目清理 + modelPicker
+  刷新；status 承认「经本地代理接入」三态（P2），claude-desktop 认识应用
+  封存 key（`__sealed__:`）不再误报未接入
 - **支持矩阵 6 → 14 款工具**：新增 CodeBuddy、WorkBuddy（V0.2 占位转正实装）、
   Crush（模型经网关自动发现）、OpenCode、Zed（key 走 `LITEGATE_API_KEY`
   环境变量）、Qwen Code（settings.json env 段）、Goose（模型清单文件 +
@@ -29,6 +43,8 @@
 - 🔴 **codex TOML 反斜杠**：Windows 路径写入 `model_catalog_json` 触发 TOML
   非法转义——真 Windows 用户 init codex 必炸（三平台 CI 首跑抓出）
 - **claude-desktop 全新安装崩溃**：profile 文件不存在时 `backupFile` ENOENT
+- **claude-desktop dry-run 副作用**（GPT-6.1 Terra 设计评审抓出）：目录与
+  `_meta.json` 在 dry-run 返回前就被创建——dry-run 现在零磁盘副作用
 - **demo.gif 泄漏本机真实路径**（公开 README）——重录全程沙箱 HOME
 - 备份文件名同毫秒碰撞（追加随机后缀）；模型数残留 13→10 同步
 - `cmdExists` 硬编码 `/bin/zsh`——Windows 命令检测全数失效 → 按 platform 分支

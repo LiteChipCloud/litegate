@@ -45,8 +45,11 @@ Setup UI 的 Model list 表单字段：Model ID（=`name`）+ Display name（=`l
 
 1. **网关别名**（推荐给可改网关的场景）：litellm `router_settings.model_group_alias` 加
    `claude-opus-5-5 → glm-5.4` 等三/四档；`/v1/models` 会列出别名，桌面端 discovery 也能自动发现。
-2. **本地转译层**（网关零改动）：本机分流代理把 claude-* 改写为网关在售名（转发前改 `body.model`），
-   桌面端 `inferenceGatewayBaseUrl` 指向本地代理。本机实证：`~/.claude-router/router.py` DESKTOP_ALIAS 四档。
+2. **本地转译层（CLI 已内置，0.10.0 起）**：`litegate bridge` 在 127.0.0.1:3457 把 claude-* 改写为
+   网关在售名（转发前改 `body.model`），桌面端 `inferenceGatewayBaseUrl` 指向本地。安全设计经
+   GPT-6.1 Terra 设计评审（12 条问题全采纳）：固定端口占用即失败（防凭证发给占用进程）、显式
+   回环绑定、Host 校验防 DNS rebinding、最小暴露面、分阶段超时、客户端断开 abort 上游。
+   本机实证的前身：`~/.claude-router/router.py` DESKTOP_ALIAS 四档（自研分流器，2026-07 建）。
 
 ## CLI 行为（0.10.0 起）
 
@@ -59,3 +62,4 @@ Setup UI 的 Model list 表单字段：Model ID（=`name`）+ Display name（=`l
 | 日期 | 说明 |
 |---|---|
 | 2026-11-28 | 首版：本机实战闭环（分流器四档别名），源码级规则抠取 |
+| 2026-11-28 | `litegate bridge` 立项实装：GPT-6.1 Terra 设计评审（12 条全采纳）+ glm-5.3 交叉评审；真实网关前台冒烟全绿（models 改写/messages 改写/SSE/优雅退出/日志脱敏） |

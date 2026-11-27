@@ -100,8 +100,30 @@ wire_api = "chat"
 | `litegate models` | 实时模型与价格列表 |
 | `litegate switch <model>` | 一键切换默认模型 |
 | `litegate init`（重复执行） | 刷新 Claude Code 的 `/model` 菜单（modelPicker） |
+| `litegate bridge install / status / uninstall` | 本地转译层常驻服务（Claude Desktop 接入用，见下） |
 | `litegate rollback` | 一键回滚全部修改 |
 | `litegate doctor` | 环境诊断 |
+
+## 🌉 Claude Desktop 本地转译（bridge）
+
+Claude Desktop 的第三方推理 Gateway 模式**只认 claude-\* 模型名**（客户端源码级
+校验：glm/deepseek 等名字被其黑名单直接过滤），而请求会把该名字原样发给网关。
+`litegate bridge` 在本机 `127.0.0.1:3457` 起一个转译层：收 claude-\* 路由名 →
+改写为 LiteGate 在售模型 → 转发网关（SSE 流式透传；key 透传不落盘）。
+
+```bash
+litegate init            # 检测到网关无 claude 别名时自动询问启用（推荐）
+# 或手动管理：
+litegate bridge install  # macOS 常驻自启（登录拉起 + 崩溃自愈）
+litegate bridge status   # 健康状态
+litegate bridge uninstall
+```
+
+路由表（`src/core/model-routes.ts`）：claude-opus-5-5→glm-5.4、
+claude-sonnet-5-5→glm-5.3、claude-haiku-5-5→glm-5.3-flash、claude-fable-5-2→deepseek-flash。
+安全设计：固定端口占用即失败（绝不漂移）、显式回环绑定、Host 校验防 DNS rebinding、
+最小暴露面、body 按字节限流、SSE 客户端断开即 abort 上游、日志脱敏。
+Linux/Windows 可前台运行 `litegate bridge`（自启为实验性）。
 
 ## 🔧 支持的 AI 编程工具
 
@@ -111,7 +133,7 @@ wire_api = "chat"
 | Codex CLI | ✅ 支持 | 切换默认（托管段 + 模型目录） |
 | ZCode | ✅ 深度集成 | 追加 provider 共存 |
 | MiniMax Code | ✅ 支持 | 追加 provider 共存 |
-| Claude Desktop | ✅ 支持 | 第三方推理 Gateway profile（模型路由 `inferenceModels` 用 claude-* 名——桌面端只认 Anthropic 模型名，网关需配 claude 别名或经本地转译层，`init` 会自动检测并提示） |
+| Claude Desktop | ✅ 支持 | 第三方推理 Gateway profile + 本地转译层（桌面端只认 claude-\* 名，`init` 自动检测网关并询问启用 `litegate bridge`，详见下方 bridge 章节） |
 | Continue | ✅ 支持 | 追加模型条目共存 |
 | CodeBuddy | ✅ 支持 | 追加模型条目共存（热加载） |
 | WorkBuddy | ✅ 支持 | 追加模型条目共存（热加载） |

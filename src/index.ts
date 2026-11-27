@@ -5,6 +5,7 @@ import { runInit } from "./commands/init.js";
 import { runStatus } from "./commands/status.js";
 import { runRollback } from "./commands/rollback.js";
 import { runDoctor } from "./commands/doctor.js";
+import { registerBridgeCommand } from "./commands/bridge.js";
 
 const require = createRequire(import.meta.url);
 const { version } = require("../package.json") as { version: string };
@@ -24,6 +25,7 @@ program
   .option("--tools <tools>", "逗号分隔工具 id（claude-code,codex,zcode,minimax-code），默认全部已装工具")
   .option("--dry-run", "预览变更，不写任何文件")
   .option("--yes", "跳过确认")
+  .option("--enable-bridge", "网关无 claude 别名时自动启用本地转译服务（配合 --yes 使用）")
   .action(runInit);
 
 program
@@ -51,5 +53,7 @@ program
   .command("doctor")
   .description("诊断：工具检测 / 网络 / Key / 配置完整性")
   .action(runDoctor);
+
+registerBridgeCommand(program);
 
 program.parseAsync(process.argv);

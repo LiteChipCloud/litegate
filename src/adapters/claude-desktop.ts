@@ -9,30 +9,13 @@ import type { ConfigureOptions, ToolInstallInfo, AdapterResult } from "../types.
 import { assertValidJSON } from "../core/validate.js";
 import { backupFile } from "../core/backup.js";
 import { isLoopbackBase } from "../core/litegate-api.js";
+import { MODEL_ROUTE_NAMES } from "../core/model-routes.js";
 
 /** 原子写（temp 文件 + rename，保留既有 mode/chown），签名同 fs.writeFileSync。 */
 const writeFileSyncAtomic: typeof fs.writeFileSync = writeFileAtomic.sync;
 
 const ID = "claude-desktop";
 const NAME = "Claude Desktop";
-
-/**
- * 桌面端模型路由条目（inferenceModels）。
- *
- * 🔴 必须用 claude-* 名（2026-11-28 app.asar 源码级调研）：桌面端对条目名有硬校验——
- * 含第三方关键词（glm/deepseek/qwen/minimax…）直接过滤，discovery 恒为 0；
- * 且请求把条目名原样发给网关。LiteGate 网关侧需配 claude 别名
- * （litellm router_settings.model_group_alias），或经本地转译层后由 init 提示改 baseUrl。
- *
- * ⚠️ 必须用现役代名（2026-11 为 5.5 代 + Fable 线）：桌面端按内置 catalog 给元数据
- * （上下文窗口/effort/价格），旧代名（如 claude-opus-4）会按 200K 窗口提前压缩对话。
- */
-export const CLAUDE_DESKTOP_MODEL_ROUTES = [
-  "claude-opus-5-5",
-  "claude-sonnet-5-5",
-  "claude-haiku-5-5",
-  "claude-fable-5-2",
-] as const;
 
 /**
  * Claude Desktop（第三方推理 Gateway 模式）配置：
@@ -140,29 +123,14 @@ export const claudeDesktopAdapter: ToolAdapter = {
     if (appRunning()) {
       return { ok: false, supported: true, wrote: false, changes: [], skipped: "Claude 正在运行，请先退出 Claude 再执行（防止内存覆盖配置）" };
     }
-    let dir = dataDir();
-    let profilePath: string;
-    let metaPath: string;
-    if (dir) {
-      const existing = profileFile(dir);
-      metaPath = path.join(dir, "configLibrary", "_meta.json");
-      if (existing) {
-        profilePath = existing;
-      } else {
-        // 目录在但没有 profile：新建一个并注册为 applied
-        const id = "litegate-" + Date.now().toString(36);
-        profilePath = path.join(dir, "configLibrary", `${id}.json`);
-        writeFileSyncAtomic(metaPath, JSON.stringify({ appliedId: id, entries: [{ id, name: "Default" }] }, null, 2) + "\n");
-      }
-    } else {
-      // 全新安装：创建完整结构
-      dir = path.join(homedir(), "Library", "Application Support", "Claude-3p");
-      fs.mkdirSync(path.join(dir, "configLibrary"), { recursive: true });
-      const id = "litegate-" + Date.now().toString(36);
-      profilePath = path.join(dir, "configLibrary", `${id}.json`);
-      metaPath = path.join(dir, "configLibrary", "_meta.json");
-      writeFileSyncAtomic(metaPath, JSON.stringify({ appliedId: id, entries: [{ id, name: "Default" }] }, null, 2) + "\n");
-    }
+    // 路径规划（纯计算，dry-run 也只走到这里，不产生任何磁盘副作用）
+    const existingDir = dataDir();
+    const metaPath = existingDir
+      ? path.join(existingDir, "configLibrary", "_meta.json")
+      : path.join(homedir(), "Library", "Application Support", "Claude-3p", "configLibrary", "_meta.json");
+    const planned = existingDir ? profileFile(existingDir) : null;
+    const profilePath = planned ?? path.join(path.dirname(metaPath), `litegate-${Date.now().toString(36)}.json`);
+    const needMeta = !planned; // 新建 profile 时需要一并写 _meta.json（注册 appliedId）
 
     let root: Record<string, any> = {};
     if (fs.existsSync(profilePath)) {
@@ -173,18 +141,25 @@ export const claudeDesktopAdapter: ToolAdapter = {
     root.inferenceCredentialKind = "static";
     root.inferenceGatewayBaseUrl = o.baseUrlAnthropic;
     root.inferenceGatewayApiKey = o.apiKey;
-    // 模型路由：桌面端只认 claude-* 名（见 CLAUDE_DESKTOP_MODEL_ROUTES 注释），
+    // 模型路由：桌面端只认 claude-* 名（见 MODEL_ROUTES 注释），
     // 不写该字段时 discovery 恒为 0（「Gateway returned no usable models」）
-    root.inferenceModels = [...CLAUDE_DESKTOP_MODEL_ROUTES];
+    root.inferenceModels = [...MODEL_ROUTE_NAMES];
 
     const out = JSON.stringify(root, null, 2) + "\n";
     assertValidJSON(out, "Claude Desktop profile");
-    if (o.dryRun) return { ok: true, supported: true, wrote: false, changes: ["gateway=" + o.baseUrlAnthropic, `inferenceModels（${CLAUDE_DESKTOP_MODEL_ROUTES.length} 个 claude 路由）`] };
+    if (o.dryRun) return { ok: true, supported: true, wrote: false, changes: ["gateway=" + o.baseUrlAnthropic, `inferenceModels（${MODEL_ROUTE_NAMES.length} 个 claude 路由）`] };
+
+    // 落盘阶段（dry-run 到不了这里）：目录/meta/profile 三步
+    fs.mkdirSync(path.dirname(profilePath), { recursive: true });
+    if (needMeta) {
+      const id = path.basename(profilePath, ".json");
+      writeFileSyncAtomic(metaPath, JSON.stringify({ appliedId: id, entries: [{ id, name: "Default" }] }, null, 2) + "\n");
+    }
     // 全新 profile 文件尚不存在（新建分支），此时无可备份内容——只对已有文件做备份
     if (fs.existsSync(profilePath)) backupFile(ID, profilePath, "upsert-gateway");
     writeFileSyncAtomic(profilePath, out);
     fs.chmodSync(profilePath, 0o600);
-    return { ok: true, supported: true, wrote: true, changes: [`inferenceGateway + 模型路由 ×${CLAUDE_DESKTOP_MODEL_ROUTES.length}（${path.basename(profilePath)}，重启 Claude 生效）`] };
+    return { ok: true, supported: true, wrote: true, changes: [`inferenceGateway + 模型路由 ×${MODEL_ROUTE_NAMES.length}（${path.basename(profilePath)}，重启 Claude 生效）`] };
   },
   verify(): string[] {
     if (process.platform === "win32") return ["暂不支持 Windows 自动接入（configLibrary 推理 profile 结构未证实），请手动配置"];

@@ -116,6 +116,14 @@ describe("claude-desktop configure（已有安装）", () => {
     expect(readJSON(profileOf("Claude-3p")).inferenceGatewayApiKey).toBe("sk-lcc-old"); // 原样
   });
 
+  itMac("🔒 dry-run：零磁盘副作用（Terra 评审发现的 bug：此前目录+_meta 在 dry-run 前创建）", () => {
+    const res = claudeDesktopAdapter.configure({ ...makeOptions(), dryRun: true });
+    expect(res.ok).toBe(true);
+    expect(res.wrote).toBe(false);
+    // 全新安装场景：目录不应被创建
+    expect(fs.existsSync(path.join(appSupport(), "Claude-3p"))).toBe(false);
+  });
+
   itMac("已有 profile 写入前产生备份", () => {
     seed("Claude-3p");
     claudeDesktopAdapter.configure(makeOptions());
