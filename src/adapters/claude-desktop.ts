@@ -178,7 +178,9 @@ export const claudeDesktopAdapter: ToolAdapter = {
       const url: string = root.inferenceGatewayBaseUrl ?? "";
       const key: string = root.inferenceGatewayApiKey ?? "";
       if (!url.includes("litechipcloud.cn")) errs.push(`gateway=${url || "空"} 非 LiteGate`);
-      if (!key.startsWith("sk-lcc-")) errs.push("API key 非 LiteGate（sk-lcc-…）");
+      // 应用接管后会把明文 key 封存为 __sealed__:v1:…（加密存储）——封存态即接入成功，
+      // 不认它会把已接好的用户误报成「未接入」（2026-11-28 本机实测踩到）
+      if (!key.startsWith("sk-lcc-") && !key.startsWith("__sealed__:")) errs.push("API key 非 LiteGate（sk-lcc-…）");
       return errs;
     } catch (e) { return [String(e)]; }
   },

@@ -133,6 +133,14 @@ describe("claude-desktop verify", () => {
     const errs = claudeDesktopAdapter.verify(makeOptions());
     expect(errs.some((e) => e.includes("sk-lcc"))).toBe(true);
   });
+
+  itMac("应用封存 key（__sealed__:v1:…）→ 不误报未接入（2026-11-28 本机实测）", () => {
+    const lib = path.join(appSupport(), "Claude-3p", "configLibrary");
+    fs.mkdirSync(lib, { recursive: true });
+    fs.writeFileSync(path.join(lib, "_meta.json"), JSON.stringify({ appliedId: "p1", entries: [] }));
+    fs.writeFileSync(path.join(lib, "p1.json"), JSON.stringify({ inferenceProvider: "gateway", inferenceGatewayBaseUrl: "https://www.litechipcloud.cn", inferenceGatewayApiKey: "__sealed__:v1:AbCdEf123456==" }));
+    expect(claudeDesktopAdapter.verify(makeOptions())).toEqual([]);
+  });
 });
 
 describe("claude-desktop 非 darwin 语义锁", () => {
