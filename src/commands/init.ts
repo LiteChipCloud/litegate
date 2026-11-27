@@ -1,6 +1,6 @@
 import * as p from "@clack/prompts";
 import { ADAPTERS } from "../adapters/registry.js";
-import { fetchModelPricing, chatModels, isFree, pickDefaultModel } from "../core/litegate-api.js";
+import { fetchModelPricing, chatModels, isFree, pickDefaultModel, gatewayClaudeSupport } from "../core/litegate-api.js";
 import type { LiteGateModel } from "../types.js";
 
 const BASE_ANTHROPIC = "https://www.litechipcloud.cn";
@@ -103,6 +103,18 @@ export async function runInit(opts: InitOptions): Promise<void> {
     }
   }
   s2.stop("配置完成");
+
+  // 3.5 Claude Desktop 专项提示：桌面端只认 claude-* 模型名（客户端源码硬校验），
+  // 网关需已配 claude 别名（如 litellm model_group_alias），或经本地转译层（改 baseUrl 指本地代理）。
+  // 配置本身无害地写入——网关侧补上别名即活，故只提示不阻断。
+  if (!opts.dryRun && toolIds.includes("claude-desktop")) {
+    const sup = await gatewayClaudeSupport(BASE_ANTHROPIC, apiKey);
+    if (sup === "unsupported") {
+      p.log.warn("Claude Desktop: 网关 /v1/models 暂无 claude-* 别名——桌面端对话将报 400。请在网关侧配置 claude 别名（litellm router_settings.model_group_alias），或经本地转译层（如 claude-code-router）接入后将 ~/.claude/settings.json 同款 baseUrl 思路用于桌面端 profile 的 inferenceGatewayBaseUrl");
+    } else if (sup === "unknown") {
+      p.log.warn("Claude Desktop: 无法验证网关 claude-* 支持（网络原因），接入后请实测一次对话");
+    }
+  }
 
   // 4. 汇总
   for (const r of outResults) {

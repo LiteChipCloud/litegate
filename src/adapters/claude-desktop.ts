@@ -8,12 +8,31 @@ import type { ToolAdapter } from "../types.js";
 import type { ConfigureOptions, ToolInstallInfo, AdapterResult } from "../types.js";
 import { assertValidJSON } from "../core/validate.js";
 import { backupFile } from "../core/backup.js";
+import { isLoopbackBase } from "../core/litegate-api.js";
 
 /** 原子写（temp 文件 + rename，保留既有 mode/chown），签名同 fs.writeFileSync。 */
 const writeFileSyncAtomic: typeof fs.writeFileSync = writeFileAtomic.sync;
 
 const ID = "claude-desktop";
 const NAME = "Claude Desktop";
+
+/**
+ * 桌面端模型路由条目（inferenceModels）。
+ *
+ * 🔴 必须用 claude-* 名（2026-11-28 app.asar 源码级调研）：桌面端对条目名有硬校验——
+ * 含第三方关键词（glm/deepseek/qwen/minimax…）直接过滤，discovery 恒为 0；
+ * 且请求把条目名原样发给网关。LiteGate 网关侧需配 claude 别名
+ * （litellm router_settings.model_group_alias），或经本地转译层后由 init 提示改 baseUrl。
+ *
+ * ⚠️ 必须用现役代名（2026-11 为 5.5 代 + Fable 线）：桌面端按内置 catalog 给元数据
+ * （上下文窗口/effort/价格），旧代名（如 claude-opus-4）会按 200K 窗口提前压缩对话。
+ */
+export const CLAUDE_DESKTOP_MODEL_ROUTES = [
+  "claude-opus-5-5",
+  "claude-sonnet-5-5",
+  "claude-haiku-5-5",
+  "claude-fable-5-2",
+] as const;
 
 /**
  * Claude Desktop（第三方推理 Gateway 模式）配置：
@@ -154,15 +173,18 @@ export const claudeDesktopAdapter: ToolAdapter = {
     root.inferenceCredentialKind = "static";
     root.inferenceGatewayBaseUrl = o.baseUrlAnthropic;
     root.inferenceGatewayApiKey = o.apiKey;
+    // 模型路由：桌面端只认 claude-* 名（见 CLAUDE_DESKTOP_MODEL_ROUTES 注释），
+    // 不写该字段时 discovery 恒为 0（「Gateway returned no usable models」）
+    root.inferenceModels = [...CLAUDE_DESKTOP_MODEL_ROUTES];
 
     const out = JSON.stringify(root, null, 2) + "\n";
     assertValidJSON(out, "Claude Desktop profile");
-    if (o.dryRun) return { ok: true, supported: true, wrote: false, changes: ["gateway=" + o.baseUrlAnthropic] };
+    if (o.dryRun) return { ok: true, supported: true, wrote: false, changes: ["gateway=" + o.baseUrlAnthropic, `inferenceModels（${CLAUDE_DESKTOP_MODEL_ROUTES.length} 个 claude 路由）`] };
     // 全新 profile 文件尚不存在（新建分支），此时无可备份内容——只对已有文件做备份
     if (fs.existsSync(profilePath)) backupFile(ID, profilePath, "upsert-gateway");
     writeFileSyncAtomic(profilePath, out);
     fs.chmodSync(profilePath, 0o600);
-    return { ok: true, supported: true, wrote: true, changes: [`inferenceGateway（${path.basename(profilePath)}，重启 Claude 生效）`] };
+    return { ok: true, supported: true, wrote: true, changes: [`inferenceGateway + 模型路由 ×${CLAUDE_DESKTOP_MODEL_ROUTES.length}（${path.basename(profilePath)}，重启 Claude 生效）`] };
   },
   verify(): string[] {
     if (process.platform === "win32") return ["暂不支持 Windows 自动接入（configLibrary 推理 profile 结构未证实），请手动配置"];
@@ -177,10 +199,14 @@ export const claudeDesktopAdapter: ToolAdapter = {
       if (root.inferenceProvider !== "gateway") errs.push("inferenceProvider != gateway");
       const url: string = root.inferenceGatewayBaseUrl ?? "";
       const key: string = root.inferenceGatewayApiKey ?? "";
-      if (!url.includes("litechipcloud.cn")) errs.push(`gateway=${url || "空"} 非 LiteGate`);
+      if (!url.includes("litechipcloud.cn") && !isLoopbackBase(url)) errs.push(`gateway=${url || "空"} 非 LiteGate（直连或本地转译层）`);
       // 应用接管后会把明文 key 封存为 __sealed__:v1:…（加密存储）——封存态即接入成功，
       // 不认它会把已接好的用户误报成「未接入」（2026-11-28 本机实测踩到）
       if (!key.startsWith("sk-lcc-") && !key.startsWith("__sealed__:")) errs.push("API key 非 LiteGate（sk-lcc-…）");
+      // 模型路由：缺失或不含 claude-* 时 /model 菜单无可用模型（discovery 被客户端过滤为 0）
+      const routes: unknown = root.inferenceModels;
+      if (!Array.isArray(routes) || !routes.some((m) => typeof m === "string" && m.startsWith("claude-")))
+        errs.push("inferenceModels 未含 claude-* 路由（重跑 litegate init 刷新）");
       return errs;
     } catch (e) { return [String(e)]; }
   },

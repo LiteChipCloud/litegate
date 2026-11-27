@@ -94,3 +94,30 @@ export async function verifyKey(
     return { ok: false, detail: `网络错误：${(e as Error).message}` };
   }
 }
+
+/**
+ * 网关 /v1/models 是否已含 claude-* 条目——Claude Desktop 接入的前置条件。
+ *
+ * 背景（2026-11-28 Claude Desktop app.asar 源码级调研）：桌面端 gateway 模式的模型
+ * 条目名必须含 claude/anthropic 字样且不在第三方关键词黑名单（glm/deepseek/qwen 等
+ * 全被过滤），且请求把该名字原样发给网关。网关若未配置 claude 别名（如 litellm
+ * model_group_alias），写完配置对话仍会 400。
+ */
+export async function gatewayClaudeSupport(
+  baseUrl: string,
+  apiKey: string,
+): Promise<"supported" | "unsupported" | "unknown"> {
+  try {
+    const res = await fetch(`${baseUrl.replace(/\/+$/, "")}/v1/models`, {
+      headers: { Authorization: `Bearer ${apiKey}`, "x-api-key": apiKey },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return "unknown";
+    const d = (await res.json()) as { data?: { id?: string }[] };
+    const ids = (d.data ?? []).map((m) => (m.id ?? "").toLowerCase());
+    if (ids.length === 0) return "unknown";
+    return ids.some((id) => id.startsWith("claude-")) ? "supported" : "unsupported";
+  } catch {
+    return "unknown";
+  }
+}

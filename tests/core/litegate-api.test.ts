@@ -8,6 +8,7 @@ import {
   isFree,
   priceLabel,
   verifyKey,
+  gatewayClaudeSupport,
 } from "../../src/core/litegate-api.js";
 import { sampleModels, sampleChatModels } from "../helpers/fixtures.js";
 import type { LiteGateModel } from "../../src/types.js";
@@ -138,5 +139,30 @@ describe("verifyKey", () => {
     const r = await verifyKey("sk-lcc-x");
     expect(r.ok).toBe(false);
     expect(r.detail).toContain("网络错误");
+  });
+});
+
+describe("gatewayClaudeSupport（Claude Desktop 接入前置检测）", () => {
+  it("模型列表含 claude-* → supported", async () => {
+    fetchMock.mockResolvedValue(okBody({ data: [{ id: "glm-5.3" }, { id: "claude-opus-5-5" }] }));
+    expect(await gatewayClaudeSupport("https://www.litechipcloud.cn", "sk-lcc-k")).toBe("supported");
+  });
+
+  it("只有非 claude 模型 → unsupported（网关未配 claude 别名）", async () => {
+    fetchMock.mockResolvedValue(okBody({ data: [{ id: "glm-5.3" }, { id: "deepseek-flash" }] }));
+    expect(await gatewayClaudeSupport("https://www.litechipcloud.cn", "sk-lcc-k")).toBe("unsupported");
+  });
+
+  it("HTTP 非 200 / 网络异常 → unknown（不误报不支持）", async () => {
+    fetchMock.mockResolvedValue(new Response("", { status: 502 }));
+    expect(await gatewayClaudeSupport("https://www.litechipcloud.cn", "sk-lcc-k")).toBe("unknown");
+    fetchMock.mockRejectedValue(new Error("timeout"));
+    expect(await gatewayClaudeSupport("https://www.litechipcloud.cn", "sk-lcc-k")).toBe("unknown");
+  });
+
+  it("空模型列表 → unknown；baseUrl 尾斜杠归一化", async () => {
+    fetchMock.mockResolvedValue(okBody({ data: [] }));
+    expect(await gatewayClaudeSupport("https://gw.example.com/", "sk-lcc-k")).toBe("unknown");
+    expect(fetchMock.mock.calls[0][0]).toBe("https://gw.example.com/v1/models");
   });
 });

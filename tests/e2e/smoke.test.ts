@@ -201,11 +201,21 @@ describe("LiteGate CLI E2E 冒烟（真实进程 dist/index.js）", () => {
         expect(r.status, `stdout=${r.stdout} stderr=${r.stderr}`).toBe(0);
 
         if (t.id === "claude-desktop") {
-          // profile 文件名含动态 id：断言 configLibrary 下有非 _meta 的 json 且内容含标识
+          // 适配器守门：真实机器上 Claude 可能正在运行（防内存覆盖配置）——被 skipped 也是合法结果。
+          // 仅当确有落盘时才继续断言内容（profile 文件名含动态 id）。
           const lib = path.join(home, t.file);
-          const profile = fs.readdirSync(lib).find((f) => f.endsWith(".json") && f !== "_meta.json");
-          expect(profile, `configLibrary 下应有 profile json：${fs.readdirSync(lib)}`).toBeTruthy();
-          expect(fs.readFileSync(path.join(lib, profile!), "utf8")).toContain(t.marker);
+          const profile = fs.existsSync(lib)
+            ? fs.readdirSync(lib).find((f) => f.endsWith(".json") && f !== "_meta.json")
+            : undefined;
+          if (profile) {
+            const raw = fs.readFileSync(path.join(lib, profile), "utf8");
+            expect(raw).toContain(t.marker);
+            // 桌面端只认 claude-* 名：路由列表必须落盘（缺失则 /model 菜单恒为空）
+            const profileJson = JSON.parse(raw) as { inferenceModels?: string[] };
+            expect(Array.isArray(profileJson.inferenceModels) && profileJson.inferenceModels.some((m) => m.startsWith("claude-"))).toBe(true);
+          } else {
+            expect(r.stdout, "未落盘时必须是「Claude 运行中」守门 skipped，而非静默失败").toContain("退出 Claude");
+          }
         } else {
           expect(fs.readFileSync(path.join(home, t.file), "utf8")).toContain(t.marker);
         }

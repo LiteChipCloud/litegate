@@ -53,6 +53,10 @@ describe("claude-desktop configure（全新安装）", () => {
     expect(obj.inferenceCredentialKind).toBe("static");
     expect(obj.inferenceGatewayBaseUrl).toBe("https://www.litechipcloud.cn");
     expect(obj.inferenceGatewayApiKey).toBe("sk-lcc-test-key-000000000000");
+    // 桌面端只认 claude-* 名（客户端源码硬校验）——路由列表必须写入且全为 claude 前缀
+    expect(Array.isArray(obj.inferenceModels)).toBe(true);
+    expect(obj.inferenceModels.length).toBeGreaterThan(0);
+    expect(obj.inferenceModels.every((m: unknown) => typeof m === "string" && m.startsWith("claude-"))).toBe(true);
     expect(fs.statSync(profile).mode & 0o777).toBe(0o600);
     expect(fs.existsSync(path.join(appSupport(), "Claude-3p", "configLibrary", "_meta.json"))).toBe(true);
   });
@@ -138,7 +142,24 @@ describe("claude-desktop verify", () => {
     const lib = path.join(appSupport(), "Claude-3p", "configLibrary");
     fs.mkdirSync(lib, { recursive: true });
     fs.writeFileSync(path.join(lib, "_meta.json"), JSON.stringify({ appliedId: "p1", entries: [] }));
-    fs.writeFileSync(path.join(lib, "p1.json"), JSON.stringify({ inferenceProvider: "gateway", inferenceGatewayBaseUrl: "https://www.litechipcloud.cn", inferenceGatewayApiKey: "__sealed__:v1:AbCdEf123456==" }));
+    fs.writeFileSync(path.join(lib, "p1.json"), JSON.stringify({ inferenceProvider: "gateway", inferenceGatewayBaseUrl: "https://www.litechipcloud.cn", inferenceGatewayApiKey: "__sealed__:v1:AbCdEf123456==", inferenceModels: ["claude-opus-5-5"] }));
+    expect(claudeDesktopAdapter.verify(makeOptions())).toEqual([]);
+  });
+
+  itMac("inferenceModels 缺失 → 报错（discovery 被客户端过滤为 0，/model 无可用模型）", () => {
+    const lib = path.join(appSupport(), "Claude-3p", "configLibrary");
+    fs.mkdirSync(lib, { recursive: true });
+    fs.writeFileSync(path.join(lib, "_meta.json"), JSON.stringify({ appliedId: "p1", entries: [] }));
+    fs.writeFileSync(path.join(lib, "p1.json"), JSON.stringify({ inferenceProvider: "gateway", inferenceGatewayBaseUrl: "https://www.litechipcloud.cn", inferenceGatewayApiKey: "sk-lcc-test-key-000000000000" }));
+    const errs = claudeDesktopAdapter.verify(makeOptions());
+    expect(errs.some((e) => e.includes("inferenceModels"))).toBe(true);
+  });
+
+  itMac("经本地转译层（loopback baseUrl）→ 不误报「非 LiteGate」", () => {
+    const lib = path.join(appSupport(), "Claude-3p", "configLibrary");
+    fs.mkdirSync(lib, { recursive: true });
+    fs.writeFileSync(path.join(lib, "_meta.json"), JSON.stringify({ appliedId: "p1", entries: [] }));
+    fs.writeFileSync(path.join(lib, "p1.json"), JSON.stringify({ inferenceProvider: "gateway", inferenceGatewayBaseUrl: "http://127.0.0.1:3456", inferenceGatewayApiKey: "sk-lcc-test-key-000000000000", inferenceModels: ["claude-opus-5-5"] }));
     expect(claudeDesktopAdapter.verify(makeOptions())).toEqual([]);
   });
 });

@@ -111,7 +111,7 @@ wire_api = "chat"
 | Codex CLI | ✅ 支持 | 切换默认（托管段 + 模型目录） |
 | ZCode | ✅ 深度集成 | 追加 provider 共存 |
 | MiniMax Code | ✅ 支持 | 追加 provider 共存 |
-| Claude Desktop | ✅ 支持 | 第三方推理 Gateway profile |
+| Claude Desktop | ✅ 支持 | 第三方推理 Gateway profile（模型路由 `inferenceModels` 用 claude-* 名——桌面端只认 Anthropic 模型名，网关需配 claude 别名或经本地转译层，`init` 会自动检测并提示） |
 | Continue | ✅ 支持 | 追加模型条目共存 |
 | CodeBuddy | ✅ 支持 | 追加模型条目共存（热加载） |
 | WorkBuddy | ✅ 支持 | 追加模型条目共存（热加载） |
