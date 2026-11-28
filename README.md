@@ -121,6 +121,10 @@ litegate bridge uninstall
 
 路由表（`src/core/model-routes.ts`）：claude-opus-5-5→glm-5.4、
 claude-sonnet-5-5→glm-5.3、claude-haiku-5-5→glm-5.3-flash、claude-fable-5-2→deepseek-flash。
+每条路由都声明目标模型是否支持 `thinking` 参数（新增路由须对网关实测后填写）；
+目标不支持时转译层剥离该参数并在 `/healthz` 留痕（当前仅 deepseek-flash：模型照常
+推理，只是思考内容不可见、不可用参数调节——否则桌面端 Fable 档默认带的思考参数会被
+网关 400 拒绝）。
 安全设计：固定端口占用即失败（绝不漂移）、显式回环绑定、Host 校验防 DNS rebinding、
 最小暴露面、body 按字节限流、SSE 客户端断开即 abort 上游、日志脱敏。
 Linux/Windows 可前台运行 `litegate bridge`（自启为实验性）。

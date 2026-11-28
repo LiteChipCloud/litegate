@@ -16,6 +16,10 @@
   客户端断开立即 abort 上游、日志脱敏。常驻自启 macOS launchd（RunAtLoad +
   KeepAlive 自愈），Linux/Windows 前台可用、自启实验性。`init` 检测网关无
   claude 别名时交互询问启用，装好并健康验证后才写桌面端 profile（防孤儿服务）
+- **路由能力适配**：桌面端对思考型档位（Fable）默认带 `thinking.adaptive`，网关的
+  deepseek-flash 不接受该参数（400）。路由表以 `supportsThinking` 显式声明目标能力
+  （对网关逐个实测），转译层对不支持的目标剥离 `thinking`/`reasoning` 并在
+  `/healthz` 留痕；该模型照常推理，只是思考内容不可见
 - **switch 默认模型切换补 Claude Code 守门**：BASE_URL 指向其他服务（如本地
   分流代理）时不自动改写（P0）；Codex/ZCode 守门 + 三端死条目清理 + modelPicker
   刷新；status 承认「经本地代理接入」三态（P2），claude-desktop 认识应用

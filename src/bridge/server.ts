@@ -20,7 +20,7 @@ import http from "node:http";
 import net from "node:net";
 import { pipeline } from "node:stream/promises";
 import { Readable, Transform } from "node:stream";
-import { MODEL_ROUTES, routeTarget } from "../core/model-routes.js";
+import { MODEL_ROUTES, findRoute } from "../core/model-routes.js";
 
 export const BRIDGE_PORT = 3457;
 export const UPSTREAM = "https://www.litechipcloud.cn";
@@ -49,6 +49,8 @@ interface BridgeState {
   server?: http.Server;
   active: number;
   lastError?: string;
+  /** 最近一次能力适配（如剥离 thinking）——/healthz 可见，剥离不留黑箱 */
+  lastAdjustment?: string;
   startedAt: number;
 }
 
@@ -224,9 +226,18 @@ async function handleRewrite(
   }
   const model = typeof obj?.model === "string" ? obj.model : "";
   if (model) {
-    const target = routeTarget(model);
-    if (target) {
-      obj.model = target; // 已知路由：改写
+    const route = findRoute(model);
+    if (route) {
+      obj.model = route.target; // 已知路由：改写
+      // 能力适配：目标模型不接受 thinking 参数时剥离（否则网关 400）。
+      // 实测 deepseek-flash 不带该参数时仍返回 redacted_thinking 块——模型照常推理，
+      // 只是思考内容不可见、不可调；剥离事实记入 healthz 与日志，不留黑箱。
+      if (!route.supportsThinking && (obj.thinking !== undefined || obj.reasoning !== undefined)) {
+        delete obj.thinking;
+        delete obj.reasoning;
+        state.lastAdjustment = `thinking-stripped ${model}→${route.target}`;
+        log(`THINKING_STRIPPED ${model} -> ${route.target}`);
+      }
     } else if (model.toLowerCase().startsWith("claude-")) {
       // claude 名但未收录：fail-fast 并给出可用映射，绝不静默透传（网关必 400）
       sendError(res, 400, `未知模型路由 ${model}。可用：${MODEL_ROUTES.map((x) => `${x.route}→${x.target}`).join(", ")}`);
@@ -282,6 +293,7 @@ function handleHealthz(res: http.ServerResponse): void {
     uptimeMs: Date.now() - state.startedAt,
     active: state.active,
     lastError: state.lastError ?? null,
+    lastAdjustment: state.lastAdjustment ?? null,
     routes: MODEL_ROUTES,
   });
   const buf = Buffer.from(body, "utf8");

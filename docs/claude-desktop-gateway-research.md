@@ -41,6 +41,24 @@ Setup UI 的 Model list 表单字段：Model ID（=`name`）+ Display name（=`l
 `claude-opus-5-5 / claude-sonnet-5-5 / claude-haiku-5-5 / claude-fable-5(-1/-2)` 为现役代；
 `claude-opus-4(-x) / claude-sonnet-4(-x) / claude-haiku-4-5` 为旧代（能用但元数据错位）。
 
+## 目标模型能力矩阵（2026-11-28 对网关实测，`/v1/messages` + `thinking.adaptive`）
+
+| 目标模型 | `thinking` 参数 | 响应内容块 |
+|---|---|---|
+| glm-5.4 | ✓ | text + thinking |
+| glm-5.3 | ✓ | text + thinking |
+| glm-5.3-flash | ✓ | text + thinking |
+| deepseek-v4-pro | ✓ | thinking |
+| **deepseek-flash** | **✗ 400** `litellm.UnsupportedParamsError: doesn't support reasoning.effort` | —（不带该参数时：redacted_thinking + text） |
+
+- 桌面端对思考型档位（Fable）**默认带 `thinking: {type: "adaptive"}`**；`output_config.effort`
+  对五个目标均被接受，`reasoning.effort` 仅 deepseek-flash 拒绝。
+- 结论：别名「能显示」≠ 目标能力兼容（设计评审 P1）。路由表以 `supportsThinking` 显式声明，
+  转译层对不支持的目标剥离 `thinking`/`reasoning` 并在 `/healthz` 的 `lastAdjustment` 留痕。
+- 影响评估：deepseek-flash 无论是否带该参数都返回 `redacted_thinking` 块——模型照常内部推理，
+  剥离只失去「思考内容可见/可调」，不失去推理本身。
+- 维护：网关调整模型 cost map 或更换目标后须重新实测并更新 `supportsThinking`。
+
 ## 两种接入通路
 
 1. **网关别名**（推荐给可改网关的场景）：litellm `router_settings.model_group_alias` 加
@@ -63,3 +81,4 @@ Setup UI 的 Model list 表单字段：Model ID（=`name`）+ Display name（=`l
 |---|---|
 | 2026-11-28 | 首版：本机实战闭环（分流器四档别名），源码级规则抠取 |
 | 2026-11-28 | `litegate bridge` 立项实装：GPT-6.1 Terra 设计评审（12 条全采纳）+ glm-5.3 交叉评审；真实网关前台冒烟全绿（models 改写/messages 改写/SSE/优雅退出/日志脱敏） |
+| 2026-11-28 | 实战暴露能力不兼容：桌面端 Fable 档默认带 `thinking.adaptive`，deepseek-flash 被网关 400。补目标模型能力矩阵，路由表加 `supportsThinking`，转译层剥离并留痕 |

@@ -9,7 +9,7 @@ import type { AddressInfo } from "node:net";
  * 上游地址通过 src/bridge/server.ts 导出的 UPSTREAM 常量 mock 控制。
  */
 
-const upstreamHits: { url?: string; model?: string; auth?: string }[] = [];
+const upstreamHits: { url?: string; model?: string; auth?: string; thinking?: unknown; reasoning?: unknown; effort?: unknown }[] = [];
 let upstreamServer: http.Server;
 let upstreamPort = 0;
 
@@ -36,9 +36,12 @@ beforeAll(async () => {
     let raw = "";
     req.on("data", (c) => (raw += c));
     req.on("end", () => {
-      let model = "";
-      try { model = JSON.parse(raw || "{}").model ?? ""; } catch { /* noop */ }
-      upstreamHits.push({ url: req.url, model, auth: req.headers.authorization });
+      let parsed: Record<string, unknown> = {};
+      try { parsed = JSON.parse(raw || "{}"); } catch { /* noop */ }
+      upstreamHits.push({
+        url: req.url, model: String(parsed.model ?? ""), auth: req.headers.authorization,
+        thinking: parsed.thinking, reasoning: parsed.reasoning, effort: (parsed.output_config as { effort?: unknown } | undefined)?.effort,
+      });
       if (req.url === "/v1/models") {
         const body = JSON.stringify({ object: "list", data: [{ id: "glm-5.3", object: "model" }] });
         res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
@@ -46,7 +49,7 @@ beforeAll(async () => {
         return;
       }
       res.writeHead(200, { "content-type": "text/event-stream" });
-      res.write(`event: message_start\ndata: {"model":"${model}"}\n\n`);
+      res.write(`event: message_start\ndata: {"model":"${upstreamHits.at(-1)?.model ?? ""}"}\n\n`);
       setTimeout(() => {
         res.write(`event: content_block_delta\ndata: {"text":"ok"}\n\n`);
         res.end();
@@ -94,6 +97,37 @@ describe("bridge 模型名改写", () => {
     const res = await post("/v1/messages/count_tokens", { model: "claude-haiku-5-5", messages: [] }, port);
     expect(res.status).toBe(200);
     expect(upstreamHits[0].model).toBe("glm-5.3-flash");
+  });
+
+  // 能力适配（2026-11-28 实测：桌面端对 Fable 档默认带 thinking.adaptive，
+  // 网关 deepseek-flash 报 litellm.UnsupportedParamsError → 转译层剥离）
+  it("目标不支持 thinking（deepseek-flash）→ 剥离 thinking/reasoning，其余字段保留", async () => {
+    await startBridge();
+    const res = await post("/v1/messages", {
+      model: "claude-fable-5-2", max_tokens: 64, messages: [{ role: "user", content: "hi" }],
+      thinking: { type: "adaptive" }, reasoning: { effort: "high" }, output_config: { effort: "high" },
+    }, port);
+    expect(res.status).toBe(200);
+    expect(upstreamHits[0].model).toBe("deepseek-flash");
+    expect(upstreamHits[0].thinking).toBeUndefined(); // 已剥离
+    expect(upstreamHits[0].reasoning).toBeUndefined(); // 已剥离
+    expect(upstreamHits[0].effort).toBe("high"); // 实测目标接受 output_config.effort，原样保留
+  });
+
+  it("目标支持 thinking（glm-5.4）→ thinking 原样透传", async () => {
+    await startBridge();
+    const res = await post("/v1/messages", {
+      model: "claude-opus-5-5", max_tokens: 64, messages: [], thinking: { type: "adaptive" },
+    }, port);
+    expect(res.status).toBe(200);
+    expect(upstreamHits[0].thinking).toEqual({ type: "adaptive" });
+  });
+
+  it("剥离事实可在 /healthz 追溯（lastAdjustment，不留黑箱）", async () => {
+    await startBridge();
+    await post("/v1/messages", { model: "claude-fable-5-2", messages: [], thinking: { type: "adaptive" } }, port);
+    const health = (await (await fetch(`http://127.0.0.1:${port}/healthz`)).json()) as { lastAdjustment: string | null };
+    expect(health.lastAdjustment).toBe("thinking-stripped claude-fable-5-2→deepseek-flash");
   });
 
   it("未收录的 claude-* 名 → 400 且列出可用映射（不透传）", async () => {

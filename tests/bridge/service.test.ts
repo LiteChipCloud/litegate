@@ -37,4 +37,10 @@ describe("MODEL_ROUTES 单一来源", () => {
   it("target 不得是 claude 名（防自指路由）", () => {
     expect(MODEL_ROUTES.every((r) => !r.target.startsWith("claude-"))).toBe(true);
   });
+
+  it("每条路由必须显式声明 supportsThinking（新增路由不得遗漏能力实测）", () => {
+    expect(MODEL_ROUTES.every((r) => typeof r.supportsThinking === "boolean")).toBe(true);
+    // 2026-11-28 网关实测快照：仅 deepseek-flash 不接受 thinking 参数
+    expect(MODEL_ROUTES.filter((r) => !r.supportsThinking).map((r) => r.target)).toEqual(["deepseek-flash"]);
+  });
 });
